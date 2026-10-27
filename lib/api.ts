@@ -67,6 +67,11 @@ export type PunchResult = {
     total_hours: number;
     first_in: string | null;
   };
+  /** Every punch on this attendance day, oldest first (success only). */
+  today?: { type: 'in' | 'out'; time: string }[];
+  /** already_punched: the punch that blocked this one, and when the next one is allowed. */
+  last_punch?: { type: 'in' | 'out'; time: string };
+  retry_in_seconds?: number;
 };
 
 export function punch(

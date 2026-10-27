@@ -486,7 +486,21 @@ async function recordPunch(
   if (punchErr) {
     const m = punchErr.message || "";
     if (m.includes("KIOSK_TOO_SOON")) {
-      const [, type, time] = m.slice(m.indexOf("KIOSK_TOO_SOON")).split("|");
+      const [, type, rawTime] = m.slice(m.indexOf("KIOSK_TOO_SOON")).split("|");
+      const time = rawTime?.trim() || "";
+      // How long until min_punch_gap_minutes has passed since that punch.
+      const { data: last } = await db
+        .from("punches")
+        .select("created_at, attendance!inner(profile_id)")
+        .eq("attendance.profile_id", employee.id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const gapMs = Number(kiosk.settings.min_punch_gap_minutes || 0) * 60_000;
+      const retryIn = last
+        ? Math.max(1, Math.ceil((new Date(last.created_at).getTime() + gapMs - Date.now()) / 1000))
+        : Math.ceil(gapMs / 1000);
+      const next = type === "in" ? "OUT" : "IN";
       await db.from("kiosk_attempts").insert({
         tenant_id: kiosk.tenantId, outlet_id: kiosk.outletId, kiosk_login_id: kiosk.loginId,
         typed_code: a.code, typed_profile_id: employee.id, matched_profile_id: a.best.profile_id,
@@ -496,8 +510,15 @@ async function recordPunch(
       });
       return {
         ok: false, result: "already_punched",
-        employee: { name: fullName(employee), code: employee.employee_id },
-        message: `${fullName(employee)}, you already punched ${type === "in" ? "IN" : "OUT"} at ${fmt12(time?.trim() || "")}.`,
+        employee: {
+          name: fullName(employee),
+          code: employee.employee_id,
+          designation: employee.designation || "",
+          department: employee.department || "",
+        },
+        last_punch: { type, time },
+        retry_in_seconds: retryIn,
+        message: `You punched ${type === "in" ? "IN" : "OUT"} at ${fmt12(time)}. To stop accidental double punches, you can punch ${next} again in a moment.`,
       };
     }
     throw punchErr;
@@ -515,6 +536,13 @@ async function recordPunch(
     result: "success", punch_id: p.punch_id, punch_type: p.punch_type, attempt_no: a.attemptNo,
     photo_path: photoPath,
   });
+
+  const { data: dayPunches } = await db
+    .from("punches")
+    .select("punch_type, punch_time")
+    .eq("attendance_id", p.attendance_id)
+    .neq("approval_status", "rejected")
+    .order("created_at", { ascending: true });
 
   const isIn = p.punch_type === "in";
   const hours = Number(p.total_hours || 0);
@@ -544,6 +572,7 @@ async function recordPunch(
       total_hours: hours,
       first_in: p.first_in,
     },
+    today: (dayPunches || []).map((d: any) => ({ type: d.punch_type, time: String(d.punch_time).slice(0, 5) })),
   };
 }
 

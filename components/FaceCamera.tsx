@@ -1,5 +1,5 @@
 import React, { forwardRef, useImperativeHandle, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { colors } from '@/constants/theme';
 
@@ -84,9 +84,9 @@ const styles = StyleSheet.create({
     width: '58%',
     maxWidth: 340,
     aspectRatio: OVAL_RATIO,
-    borderRadius: 999,
-    borderWidth: 4,
-    borderStyle: 'dashed',
+    // A true ellipse on web; native has no percentage radius, so it gets a stadium.
+    borderRadius: Platform.OS === 'web' ? ('50%' as any) : 999,
+    borderWidth: 3,
   },
   hintPill: {
     position: 'absolute',
@@ -98,9 +98,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
   },
   hintPillCompact: { bottom: 12, paddingHorizontal: 14, paddingVertical: 8 },
-  hintText: { color: '#fff', fontSize: 18, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
+  hintText: { color: '#fff', fontSize: 17, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
   permTitle: { color: '#fff', fontSize: 22, fontWeight: '700', marginBottom: 8, textAlign: 'center' },
   permBody: { color: '#ddd', fontSize: 16, textAlign: 'center', marginBottom: 20 },
   permBtn: { backgroundColor: colors.primary, paddingHorizontal: 24, paddingVertical: 14, borderRadius: 12 },
