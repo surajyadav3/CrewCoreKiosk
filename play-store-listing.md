@@ -31,21 +31,21 @@ Face punch-in attendance kiosk for CrewCore teams. Liveness-checked, fast.
 ```
 CrewCore Attendance turns a tablet at your outlet into a shared attendance kiosk for CrewCore.
 
-Employees punch in and out with their face and their employee code. Each punch goes straight into your CrewCore account, where it shows up in the CrewCore app and on crewcore.in right away.
+Employees punch in and out with just their face. Each punch goes straight into your CrewCore account, where it shows up in the CrewCore app and on crewcore.in right away.
 
 HOW IT WORKS
 • Sign the tablet in once with your outlet's Kiosk ID and password.
-• An employee looks at the camera, taps Punch and types their employee code.
+• An employee fits their face in the oval and taps Punch In / Out.
 • The face is checked on the device for liveness, so printed photos and phone screens are rejected.
-• The punch is accepted only when the face matches the employee the code belongs to.
-• CrewCore decides whether it's a punch-in or a punch-out, including night shifts.
-• The employee gets a "Clocked In" notification in the CrewCore app.
+• CrewCore recognises the employee and decides whether it's a punch-in or a punch-out, including night shifts.
+• The screen confirms the punch with the employee's name, time, late or on-time status, hours worked and today's sessions.
+• The employee also gets a "Clocked In" notification in the CrewCore app.
 
 FOR MANAGERS
-• Register employee faces with three live photos.
-• See who at the outlet is registered and who isn't.
-• Review failed and flagged attempts, with match scores.
-• Repeated failures lock the code at that kiosk and alert HR.
+• Register an employee's face in three guided photos.
+• See who at the outlet is registered and who isn't, with search.
+• Review failed and flagged attempts, with the photos captured.
+• Repeated failed attempts are flagged with a photo and HR is alerted.
 
 PRIVACY
 Face photos are converted into a numeric face template that is used only to verify the employee's identity for attendance. It is never used for advertising and never sold or shared with third parties.
@@ -83,15 +83,16 @@ The policy page must explicitly cover face photos / face templates (what is coll
 
 | Field | Value |
 |---|---|
-| Name | Demo kiosk + manager |
+| Name | Demo kiosk |
 | Username | CC-DEMO |
 | Password | FEjdwjXs |
 | Other info | see below |
 
 ```
 1) On the sign-in screen enter Kiosk ID CC-DEMO and password FEjdwjXs.
-2) A face must be registered before it can punch: long-press the gear icon for 1.5 seconds and sign in to the manager area with email motishprakash@gmail.com / password Test@123. Choose "Register a face", enter employee code 1008 and take 3 live photos.
-3) Back on the kiosk screen: look at the camera, tap Punch and enter code 1008 (demo employee "Test 01").
+2) A face must be registered before it can punch: tap "Register" at the top right, enter employee code 1008 (demo employee "Test 01"), tap Find, take the 3 guided photos and tap Save face.
+3) Back on the kiosk screen: fit your face in the oval and tap "Punch In / Out". Punching again within 2 minutes is blocked on purpose and shows a countdown.
+4) "Tools" (top right) opens the roster and failed-attempt review; the kiosk login is all that's needed.
 Face data is converted to a numeric template used only to verify the employee for attendance.
 ```
 
