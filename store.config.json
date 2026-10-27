@@ -1,0 +1,65 @@
+{
+  "configVersion": 0,
+  "apple": {
+    "version": "1.0.0",
+    "copyright": "2026 CrewCore",
+    "categories": [
+      "BUSINESS",
+      "PRODUCTIVITY"
+    ],
+    "advisory": {
+      "alcoholTobaccoOrDrugUseOrReferences": "NONE",
+      "contests": "NONE",
+      "gamblingSimulated": "NONE",
+      "horrorOrFearThemes": "NONE",
+      "matureOrSuggestiveThemes": "NONE",
+      "medicalOrTreatmentInformation": "NONE",
+      "profanityOrCrudeHumor": "NONE",
+      "sexualContentGraphicAndNudity": "NONE",
+      "sexualContentOrNudity": "NONE",
+      "violenceCartoonOrFantasy": "NONE",
+      "violenceRealistic": "NONE",
+      "violenceRealisticProlongedGraphicOrSadistic": "NONE",
+      "gambling": false,
+      "unrestrictedWebAccess": false,
+      "kidsAgeBand": null,
+      "seventeenPlus": false,
+      "ageRatingOverride": "NONE",
+      "koreaAgeRatingOverride": "NONE"
+    },
+    "info": {
+      "en-US": {
+        "title": "CrewCore Attendance",
+        "subtitle": "Face punch-in kiosk for teams",
+        "description": "CrewCore Attendance turns an iPad at your outlet into a shared attendance kiosk for CrewCore.\n\nEmployees punch in and out with their face and their employee code. Each punch goes straight into your CrewCore account, where it shows up in the CrewCore app and on crewcore.in right away.\n\nHOW IT WORKS\n• Sign the iPad in once with your outlet's Kiosk ID and password.\n• An employee looks at the camera, taps Punch and types their employee code.\n• The face is checked on the device for liveness, so printed photos and phone screens are rejected.\n• The punch is accepted only when the face matches the employee the code belongs to.\n• CrewCore decides whether it's a punch-in or a punch-out, including night shifts.\n• The employee gets a \"Clocked In\" notification in the CrewCore app.\n\nFOR MANAGERS\n• Register employee faces with three live photos.\n• See who at the outlet is registered and who isn't.\n• Review failed and flagged attempts, with match scores.\n• Repeated failures lock the code at that kiosk and alert HR.\n\nCrewCore Attendance needs a CrewCore company account. Ask your HR or admin team for your outlet's kiosk login.",
+        "keywords": [
+          "attendance",
+          "time clock",
+          "punch in",
+          "face recognition",
+          "kiosk",
+          "biometric",
+          "staff",
+          "employee",
+          "shift",
+          "HR",
+          "CrewCore"
+        ],
+        "releaseNotes": "First release of CrewCore Attendance.",
+        "marketingUrl": "https://crewcore.in",
+        "supportUrl": "https://crewcore.in",
+        "privacyPolicyUrl": "https://crewcore.in/privacy"
+      }
+    },
+    "review": {
+      "firstName": "Suraj",
+      "lastName": "Yadav",
+      "email": "prakashgovtportal@gmail.com",
+      "phone": "+91 9306017727",
+      "demoRequired": true,
+      "demoUsername": "CC-DEMO",
+      "demoPassword": "FEjdwjXs",
+      "notes": "CrewCore Attendance is a shared attendance kiosk for companies that use CrewCore. On the sign-in screen, enter the Outlet Kiosk ID and password above (demo outlet of our own CrewCore company). To punch: look at the camera, tap Punch and type employee code 1008 (demo employee 'Test 01'). A face must be registered before it can punch: hold the gear icon for 1.5 seconds, sign in with the manager login (Email: motishprakash@gmail.com, Password: Test@123), choose Register a face, enter 1008 and take 3 photos. Face data is converted to a numeric embedding and used only to verify the employee's identity for attendance; it is never used for advertising or shared with third parties."
+    }
+  }
+}

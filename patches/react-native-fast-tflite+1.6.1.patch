@@ -1,0 +1,17 @@
+diff --git a/node_modules/react-native-fast-tflite/ios/Tflite.mm b/node_modules/react-native-fast-tflite/ios/Tflite.mm
+--- a/node_modules/react-native-fast-tflite/ios/Tflite.mm
++++ b/node_modules/react-native-fast-tflite/ios/Tflite.mm
+@@ -17,7 +17,13 @@
+ @implementation Tflite
+ RCT_EXPORT_MODULE(Tflite)
+ 
++// The old architecture only sees methods exported with a macro; without it
++// TensorflowModule.install is undefined and the JS import throws.
++#ifdef RCT_NEW_ARCH_ENABLED
+ - (NSNumber *)install {
++#else
++RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
++#endif
+   RCTBridge* bridge = [RCTBridge currentBridge];
+   RCTCxxBridge* cxxBridge = (RCTCxxBridge*)bridge;
+   if (!cxxBridge.runtime) {
