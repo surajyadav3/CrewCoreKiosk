@@ -9,3 +9,4 @@ ios/
 .env
 *.local.csv
 *.log
+store-assets/play/*.aab
