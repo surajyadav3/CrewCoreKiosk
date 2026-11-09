@@ -16,8 +16,9 @@
 //            and the employee is notified on the CrewCore app / website.
 //            Repeated failures are flagged with the photo and HR is notified.
 //
-//   Outlet actions — the outlet's kiosk login is enough, and everything is
-//   scoped to that outlet:
+//   Outlet actions — the outlet's kiosk login is enough. lookup/enroll take
+//   the full employee code of anyone in the company; the rest are scoped to
+//   this outlet:
 //   lookup   { code }                         -> employee + enrollment status
 //   enroll   { code, embeddings[], photo }
 //   roster   {}                                -> this outlet's employees + enrolled?
@@ -122,6 +123,8 @@ type Kiosk = {
   tenantName: string;
   outletId: string;
   outletName: string;
+  /** The outlet's employee code letters (SUMN...), else the company prefix. Only used for digit-only codes from older app builds. */
+  codePrefix: string;
   settings: any;
 };
 
@@ -129,7 +132,7 @@ async function resolveKiosk(db: SupabaseClient, token: string | null): Promise<K
   if (!token) throw new HttpError(401, "Kiosk is not signed in.");
   const { data: sess } = await db
     .from("kiosk_sessions")
-    .select("id, last_seen_at, revoked_at, kiosk_logins(id, login_id, tenant_id, outlet_id, is_active, outlets(name), tenants(company_name))")
+    .select("id, last_seen_at, revoked_at, kiosk_logins(id, login_id, tenant_id, outlet_id, is_active, outlets(name, employee_code_prefix), tenants(company_name))")
     .eq("token_hash", await sha256Hex(token))
     .maybeSingle();
   const login = (sess as any)?.kiosk_logins;
@@ -150,34 +153,36 @@ async function resolveKiosk(db: SupabaseClient, token: string | null): Promise<K
     tenantName: login.tenants?.company_name ?? "",
     outletId: login.outlet_id,
     outletName: login.outlets?.name ?? "",
+    codePrefix: String(login.outlets?.employee_code_prefix || settings.code_prefix || "").trim().toUpperCase(),
     settings,
   };
 }
 
-/** Outlet actions only touch the kiosk's own outlet's employees. */
-async function findOutletEmployee(db: SupabaseClient, kiosk: Kiosk, rawCode: unknown) {
+/** Any active employee of the company: faces are matched company-wide, so anyone can register and punch at any outlet. */
+async function findCompanyEmployee(db: SupabaseClient, kiosk: Kiosk, rawCode: unknown) {
   const { code, employee } = await findEmployeeByCode(db, kiosk, rawCode);
-  if (!employee) throw new HttpError(404, `No active employee with code ${code}.`);
-  if (employee.outlet_id !== kiosk.outletId) {
-    const where = (employee as any).outlets?.name;
-    throw new HttpError(403, `${fullName(employee)} (${employee.employee_id}) is ${where ? `at ${where}` : "not assigned to this outlet"}. Register them on their own outlet's kiosk.`);
-  }
+  if (!employee) throw new HttpError(404, `No active employee with code ${code}. Type the full code, e.g. SUMN1005.`);
   return employee;
 }
 
 async function findEmployeeByCode(db: SupabaseClient, kiosk: Kiosk, rawCode: unknown) {
   const code = normaliseCode(rawCode);
   if (!code) return { code, employee: null };
-  const prefix = String(kiosk.settings.code_prefix || "").toUpperCase();
-  const candidates = [...new Set([code.startsWith(prefix) ? code : prefix + code, code])];
+  // The full code (SUMN1005) is matched as typed, so a code from any outlet works.
+  // Older app builds send digits only: those try this outlet's letters, then the company prefix.
+  const prefixes = /^\d+$/.test(code)
+    ? [kiosk.codePrefix, String(kiosk.settings.code_prefix || "").toUpperCase()].filter(Boolean)
+    : [];
+  const candidates = [...new Set([code, ...prefixes.map((p) => p + code)])];
   const { data } = await db
     .from("profiles")
     .select("id, first_name, middle_name, last_name, employee_id, designation, department, outlet_id, status, outlets(name)")
     .eq("tenant_id", kiosk.tenantId)
     .eq("status", "Active")
-    .in("employee_id", candidates)
-    .limit(1);
-  return { code, employee: data?.[0] ?? null };
+    .in("employee_id", candidates);
+  const rank = (e: any) => candidates.indexOf(String(e.employee_id).toUpperCase());
+  const employee = [...(data ?? [])].sort((x, y) => rank(x) - rank(y))[0] ?? null;
+  return { code, employee };
 }
 
 async function uploadPhoto(db: SupabaseClient, kiosk: Kiosk, kind: string, name: string, bytes: Uint8Array | null, upsert = false) {
@@ -581,7 +586,7 @@ async function recordPunch(
 // ---------------------------------------------------------------------------
 
 async function handleLookup(db: SupabaseClient, kiosk: Kiosk, body: any) {
-  const employee = await findOutletEmployee(db, kiosk, body.code);
+  const employee = await findCompanyEmployee(db, kiosk, body.code);
   const { data: faces } = await db
     .from("kiosk_face_embeddings")
     .select("created_at")
@@ -602,7 +607,7 @@ async function handleLookup(db: SupabaseClient, kiosk: Kiosk, body: any) {
 }
 
 async function handleEnroll(db: SupabaseClient, kiosk: Kiosk, body: any) {
-  const employee = await findOutletEmployee(db, kiosk, body.code);
+  const employee = await findCompanyEmployee(db, kiosk, body.code);
 
   const raw = Array.isArray(body.embeddings) ? body.embeddings : [];
   if (raw.length < 2 || raw.length > 6) throw new HttpError(400, "Capture 3 photos to register a face.");
@@ -730,7 +735,8 @@ serve(async (req) => {
           kiosk: {
             tenant_id: kiosk.tenantId, tenant_name: kiosk.tenantName,
             outlet_id: kiosk.outletId, outlet_name: kiosk.outletName,
-            login_id: kiosk.loginCode, code_prefix: s.code_prefix,
+            // Empty so the app shows no fixed prefix: employees type their full code.
+            login_id: kiosk.loginCode, code_prefix: "",
           },
           settings: {
             max_attempts: s.max_attempts,

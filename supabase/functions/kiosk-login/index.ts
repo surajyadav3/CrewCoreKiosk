@@ -88,7 +88,8 @@ serve(async (req) => {
         outlet_id: login.outlet_id,
         outlet_name: (login as any).outlets?.name ?? "",
         login_id: login.login_id,
-        code_prefix: settings.code_prefix,
+        // Empty so the app shows no fixed prefix: employees type their full code.
+        code_prefix: "",
       },
     });
   } catch (err) {

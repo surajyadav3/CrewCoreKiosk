@@ -21,12 +21,12 @@ const CODE_ACCESSORY_ID = 'enroll-code-accessory';
 
 export default function Enroll() {
   const params = useLocalSearchParams<{ code?: string }>();
-  const { token, kiosk } = useKiosk();
+  const { token } = useKiosk();
   const { height, landscape, compact } = useLayout();
   const insets = useSafeAreaInsets();
   const camera = useRef<FaceCameraHandle>(null);
 
-  const [code, setCode] = useState(params.code ? String(params.code).replace(kiosk?.code_prefix || '', '') : '');
+  const [code, setCode] = useState(params.code ? String(params.code) : '');
   const [emp, setEmp] = useState<EmployeeLookup | null>(null);
   const [shots, setShots] = useState<FaceAnalysis[]>([]);
   const [busy, setBusy] = useState<'lookup' | 'shot' | 'save' | null>(null);
@@ -36,11 +36,6 @@ export default function Enroll() {
 
   // Opened from the roster: look the employee up once the kiosk token has loaded (it loads async after a web refresh).
   useEffect(() => { if (params.code && token) lookup(); }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The prefix is shown beside the box, so drop it from the code once the kiosk info is known.
-  useEffect(() => {
-    const prefix = kiosk?.code_prefix;
-    if (prefix) setCode((c) => (c.startsWith(prefix) ? c.slice(prefix.length) : c));
-  }, [kiosk?.code_prefix]);
 
   if (!token) return null;
 
@@ -154,7 +149,7 @@ export default function Enroll() {
           <Card style={styles.successCard}>
             <View style={styles.successIcon}><Ionicons name="checkmark" size={34} color="#fff" /></View>
             <Text style={styles.successTitle}>Face registered</Text>
-            <Text style={styles.successBody}>{saved.name} ({saved.code}) can now punch in and out on this kiosk.</Text>
+            <Text style={styles.successBody}>{saved.name} ({saved.code}) can now punch in and out on any outlet's kiosk.</Text>
             <View style={{ gap: 10, alignSelf: 'stretch', marginTop: 6 }}>
               <Button title="Register another employee" icon="person-add-outline" onPress={startOver} />
               <Button title="Back to kiosk" variant="secondary" onPress={() => router.replace('/kiosk')} />
@@ -164,28 +159,28 @@ export default function Enroll() {
           <Card>
             <Text style={styles.cardTitle}>1. Find the employee</Text>
             <View style={styles.codeRow}>
-              {kiosk?.code_prefix ? <Text style={[styles.prefix, compact && { fontSize: 19 }]}>{kiosk.code_prefix}</Text> : null}
               <TextInput
                 value={code}
                 onChangeText={(t) => setCode(t.replace(/\s/g, '').toUpperCase())}
-                keyboardType="number-pad"
+                autoCapitalize="characters"
+                autoCorrect={false}
                 returnKeyType="search"
                 inputAccessoryViewID={CODE_ACCESSORY_ID}
                 style={[styles.codeInput, compact && { fontSize: 20 }]}
-                placeholder="Employee code"
+                placeholder="e.g. SUMN1005"
                 placeholderTextColor={colors.faint}
                 onSubmitEditing={lookup}
                 accessibilityLabel="Employee code"
               />
               <Button title="Find" icon="search" onPress={lookup} loading={busy === 'lookup'} disabled={!code.trim()} />
             </View>
-            <Text style={styles.fieldHelp}>Find codes in the outlet roster under Tools.</Text>
+            <Text style={styles.fieldHelp}>Type the full code. Employees of any outlet can be registered here.</Text>
           </Card>
         )}
         {Platform.OS === 'ios' ? (
           <InputAccessoryView nativeID={CODE_ACCESSORY_ID}>
             <View style={styles.accessory}>
-              <Text style={styles.accessoryCode}>{kiosk?.code_prefix}{code}</Text>
+              <Text style={styles.accessoryCode}>{code}</Text>
               <Button title="Find" onPress={lookup} loading={busy === 'lookup'} disabled={!code.trim()} />
             </View>
           </InputAccessoryView>
@@ -328,7 +323,6 @@ const styles = StyleSheet.create({
 
   cardTitle: { fontSize: 15, fontWeight: '800', color: colors.text, marginBottom: 10 },
   codeRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  prefix: { fontSize: 22, fontWeight: '700', color: colors.muted },
   codeInput: {
     flex: 1, minWidth: 0, fontSize: 22, fontWeight: '700', color: colors.text, borderWidth: 1, borderColor: colors.border,
     borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: colors.bg,
