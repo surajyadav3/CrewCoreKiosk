@@ -90,7 +90,7 @@ The policy page must explicitly cover face photos / face templates (what is coll
 
 ```
 1) On the sign-in screen enter Kiosk ID CC-DEMO and password FEjdwjXs.
-2) A face must be registered before it can punch: tap "Register" at the top right, enter employee code 1008 (demo employee "Test 01"), tap Find, take the 3 guided photos and tap Save face.
+2) A face must be registered before it can punch: tap "Register" at the top right, enter employee code CC1008 (demo employee "Test 01"), tap Find, take the 3 guided photos and tap Save face.
 3) Back on the kiosk screen: fit your face in the oval and tap "Punch In / Out". Punching again within 2 minutes is blocked on purpose and shows a countdown.
 4) "Tools" (top right) opens the roster and failed-attempt review; the kiosk login is all that's needed.
 Face data is converted to a numeric template used only to verify the employee for attendance.
