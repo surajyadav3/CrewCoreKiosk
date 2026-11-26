@@ -42,7 +42,14 @@ const FAILURE_RESULTS = ["face_mismatch", "code_not_found", "spoof"];
 const FACE_ONLY_MARGIN = 0.05;
 // Face-only punches pick from every enrolled employee rather than checking one
 // typed code, so they need at least this similarity even if match_threshold is lower.
-const FACE_ONLY_MIN_SIMILARITY = 0.68;
+// Real logs: the same person scores 0.65-0.94, a different person below 0.25,
+// so 0.60 accepts real faces on a bad day and still keeps a wide safety gap.
+const FACE_ONLY_MIN_SIMILARITY = 0.60;
+// A punch this confident (and live, and well clear of every other employee)
+// also saves the face, so recognition keeps up as a face changes day to day.
+const LEARN_MIN_SIMILARITY = 0.65;
+const LEARN_MIN_MARGIN = 0.15;
+const LEARN_KEEP = 5;
 // Consecutive face-only failures at a kiosk within this window are flagged.
 const FACE_ONLY_WINDOW_MIN = 10;
 
@@ -299,6 +306,7 @@ async function handlePunch(db: SupabaseClient, kiosk: Kiosk, body: any) {
   let result: string;
   let message: string;
   let best: { profile_id: string; similarity: number } | null = null;
+  let runnerUpSim = 0;
   let typedSimilarity: number | null = null;
 
   if (!employee) {
@@ -328,6 +336,7 @@ async function handlePunch(db: SupabaseClient, kiosk: Kiosk, body: any) {
     ]);
     if (matchErr) throw matchErr;
     best = (matches as any[])?.[0] ?? null;
+    runnerUpSim = (matches as any[])?.[1] ? Number((matches as any[])[1].similarity) : 0;
     typedSimilarity = typedSim == null ? null : Number(typedSim);
 
     if (s.require_liveness && !isLive) {
@@ -390,6 +399,7 @@ async function handlePunch(db: SupabaseClient, kiosk: Kiosk, body: any) {
 
   return recordPunch(db, kiosk, employee!, {
     code, best: best!, typedSimilarity, liveScore, isLive, photo, attemptNo: priorFailures + 1,
+    vector, margin: Number(best!.similarity) - runnerUpSim,
   });
 }
 
@@ -435,7 +445,9 @@ async function handleFacePunch(db: SupabaseClient, kiosk: Kiosk, body: any) {
   }
 
   if (employee) {
-    return recordPunch(db, kiosk, employee, { code: null, best, typedSimilarity: null, liveScore, isLive, photo, attemptNo: 1 });
+    return recordPunch(db, kiosk, employee, {
+      code: null, best, typedSimilarity: null, liveScore, isLive, photo, attemptNo: 1, vector, margin: gap,
+    });
   }
 
   // Consecutive face-only failures at this kiosk since its last face-only success.
@@ -483,6 +495,8 @@ async function recordPunch(
   a: {
     code: string | null; best: { profile_id: string; similarity: number }; typedSimilarity: number | null;
     liveScore: number; isLive: boolean; photo: Uint8Array | null; attemptNo: number;
+    /** The punch's embedding (pgvector literal) and how far the best match is ahead of the next employee. */
+    vector: string; margin: number;
   },
 ) {
   const { data: punch, error: punchErr } = await db.rpc("kiosk_record_punch", {
@@ -542,6 +556,22 @@ async function recordPunch(
     photo_path: photoPath,
   });
 
+  // Keep this face so the employee is still recognised as their look changes.
+  if (
+    a.isLive &&
+    a.best.profile_id === employee.id &&
+    Number(a.best.similarity) >= LEARN_MIN_SIMILARITY &&
+    a.margin >= LEARN_MIN_MARGIN
+  ) {
+    background((async () => {
+      const { error } = await db.rpc("kiosk_learn_face", {
+        p_tenant: kiosk.tenantId, p_profile: employee.id, p_outlet: kiosk.outletId,
+        p_embedding: a.vector, p_keep: LEARN_KEEP,
+      });
+      if (error) console.error("learn face failed:", error.message);
+    })());
+  }
+
   const { data: dayPunches } = await db
     .from("punches")
     .select("punch_type, punch_time")
@@ -591,6 +621,7 @@ async function handleLookup(db: SupabaseClient, kiosk: Kiosk, body: any) {
     .from("kiosk_face_embeddings")
     .select("created_at")
     .eq("profile_id", employee.id)
+    .eq("source", "enroll") // faces learned from punches aren't a registration date
     .order("created_at", { ascending: false });
   return {
     employee: {
