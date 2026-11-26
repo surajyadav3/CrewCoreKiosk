@@ -45,11 +45,17 @@ const FACE_ONLY_MARGIN = 0.05;
 // Real logs: the same person scores 0.65-0.94, a different person below 0.25,
 // so 0.60 accepts real faces on a bad day and still keeps a wide safety gap.
 const FACE_ONLY_MIN_SIMILARITY = 0.60;
-// A punch this confident (and live, and well clear of every other employee)
-// also saves the face, so recognition keeps up as a face changes day to day.
-const LEARN_MIN_SIMILARITY = 0.65;
+// With a typed employee code the face is checked against that one person, so a
+// weaker match is enough: it is match_threshold minus this slack, never below
+// CODE_MIN_SIMILARITY. This is the way back for someone whose face has changed
+// a lot (long leave, new beard) since they last punched.
+const CODE_MATCH_SLACK = 0.10;
+const CODE_MIN_SIMILARITY = 0.45;
+// Every accepted live punch that is well clear of every other employee also
+// saves the face (one per day), so recognition follows a face as it changes
+// over months and years. The registration faces are never touched by this.
 const LEARN_MIN_MARGIN = 0.15;
-const LEARN_KEEP = 5;
+const LEARN_KEEP_DAYS = 20;
 // Consecutive face-only failures at a kiosk within this window are flagged.
 const FACE_ONLY_WINDOW_MIN = 10;
 
@@ -342,7 +348,10 @@ async function handlePunch(db: SupabaseClient, kiosk: Kiosk, body: any) {
     if (s.require_liveness && !isLive) {
       result = "spoof";
       message = "Live face not detected. Please look at the camera yourself — photos or screens are not accepted.";
-    } else if (best && best.profile_id === employee.id && Number(best.similarity) >= Number(s.match_threshold)) {
+    } else if (
+      best && best.profile_id === employee.id &&
+      Number(best.similarity) >= Math.max(CODE_MIN_SIMILARITY, Number(s.match_threshold) - CODE_MATCH_SLACK)
+    ) {
       result = "success";
       message = "";
     } else {
@@ -557,16 +566,11 @@ async function recordPunch(
   });
 
   // Keep this face so the employee is still recognised as their look changes.
-  if (
-    a.isLive &&
-    a.best.profile_id === employee.id &&
-    Number(a.best.similarity) >= LEARN_MIN_SIMILARITY &&
-    a.margin >= LEARN_MIN_MARGIN
-  ) {
+  if (a.isLive && a.best.profile_id === employee.id && a.margin >= LEARN_MIN_MARGIN) {
     background((async () => {
       const { error } = await db.rpc("kiosk_learn_face", {
         p_tenant: kiosk.tenantId, p_profile: employee.id, p_outlet: kiosk.outletId,
-        p_embedding: a.vector, p_keep: LEARN_KEEP,
+        p_embedding: a.vector, p_keep: LEARN_KEEP_DAYS,
       });
       if (error) console.error("learn face failed:", error.message);
     })());

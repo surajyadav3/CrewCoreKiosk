@@ -9,11 +9,24 @@ export class ApiError extends Error {
   }
 }
 
+// A kiosk on flaky Wi-Fi must never sit on "Verifying…" forever.
+const REQUEST_TIMEOUT_MS = 30_000;
+
 async function invoke<T>(fn: string, body: Record<string, unknown>, kioskToken?: string | null): Promise<T> {
-  const { data, error } = await supabase.functions.invoke(fn, {
-    body,
-    headers: kioskToken ? { 'x-kiosk-token': kioskToken } : {},
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new ApiError('The server took too long to answer. Check the Wi-Fi and try again.')),
+      REQUEST_TIMEOUT_MS,
+    );
   });
+  const { data, error } = await Promise.race([
+    supabase.functions.invoke(fn, {
+      body,
+      headers: kioskToken ? { 'x-kiosk-token': kioskToken } : {},
+    }),
+    timeout,
+  ]).finally(() => clearTimeout(timer));
   if (error) {
     const ctx: any = (error as any).context;
     let message = error.message || 'Something went wrong.';
@@ -74,9 +87,14 @@ export type PunchResult = {
   retry_in_seconds?: number;
 };
 
+/**
+ * Without `code` the server finds whoever the face matches. With `code` it checks
+ * the face against that one employee, which also accepts a face that has changed
+ * a lot since it was last seen.
+ */
 export function punch(
   token: string,
-  params: { embedding: number[]; liveness: { live: boolean; score: number }; photo: string }
+  params: { embedding: number[]; liveness: { live: boolean; score: number }; photo: string; code?: string }
 ) {
   return api(token, 'punch', params) as Promise<PunchResult>;
 }

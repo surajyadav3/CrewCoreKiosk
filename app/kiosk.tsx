@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useKeepAwake } from 'expo-keep-awake';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { FaceCamera, type FaceCameraHandle } from '@/components/FaceCamera';
-import { Button, LiveClock, fmt12, fmtDate, fmtHours, initials, useLayout } from '@/components/ui';
+import { Button, Field, LiveClock, fmt12, fmtDate, fmtHours, initials, useLayout } from '@/components/ui';
 import { useKiosk } from '@/context/KioskContext';
 import { ApiError, punch, type PunchResult } from '@/lib/api';
 import { analyzeFacePhoto, FaceError, type FaceAnalysis } from '@/lib/face/pipeline';
@@ -25,6 +25,22 @@ type IconName = React.ComponentProps<typeof Ionicons>['name'];
 // How long a result stays on screen before the kiosk resets for the next person.
 const CLOSE_SUCCESS_MS = 8000;
 const CLOSE_FAILURE_MS = 9000;
+// A kiosk runs for days: none of these steps may hang it.
+const PHOTO_TIMEOUT_MS = 12_000;
+const ANALYZE_TIMEOUT_MS = 20_000;
+const ENGINE_RETRY_MS = 15_000;
+// The employee-code form closes itself if nobody uses it.
+const CODE_FORM_IDLE_MS = 60_000;
+
+class TimeoutError extends Error {}
+
+function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    p,
+    new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new TimeoutError(message)), ms); }),
+  ]).finally(() => clearTimeout(timer));
+}
 
 export default function KioskScreen() {
   useKeepAwake();
@@ -38,14 +54,44 @@ export default function KioskScreen() {
   const [engine, setEngine] = useState<'loading' | 'ready' | 'error'>('loading');
   const [recent, setRecent] = useState<Recent[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Bumped to restart the camera: after the app comes back to the front, or a photo hangs.
+  const [cameraKey, setCameraKey] = useState(0);
+  // Set after a face-only miss: the employee types their code and the face is checked against them alone.
+  const [codeMode, setCodeMode] = useState(false);
+  const [code, setCode] = useState('');
 
-  // Load the face models once, up front, so the first punch isn't slow.
-  useEffect(() => {
+  // Load the face models up front so the first punch isn't slow, and keep
+  // retrying if that fails (no internet at boot on web, a busy device).
+  const loadEngine = useCallback(() => {
+    setEngine('loading');
     getFaceModels().then(() => setEngine('ready')).catch((e) => {
       console.error('[Kiosk] model load failed', e);
       setEngine('error');
     });
   }, []);
+  useEffect(loadEngine, [loadEngine]);
+  useEffect(() => {
+    if (engine !== 'error') return;
+    const t = setTimeout(loadEngine, ENGINE_RETRY_MS);
+    return () => clearTimeout(t);
+  }, [engine, loadEngine]);
+
+  // The camera is often dead after the screen sleeps or the app is in the
+  // background, without telling us; start a fresh one whenever we're back.
+  useEffect(() => {
+    let last = AppState.currentState;
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active' && last !== 'active') setCameraKey((k) => k + 1);
+      last = next;
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!codeMode || phase.kind !== 'idle') return;
+    const t = setTimeout(() => { setCodeMode(false); setCode(''); }, CODE_FORM_IDLE_MS);
+    return () => clearTimeout(t);
+  }, [codeMode, phase, code]);
 
   useEffect(() => {
     if (status === 'signedOut') router.replace('/login');
@@ -73,15 +119,22 @@ export default function KioskScreen() {
   // ---- Tap: capture the face, then the server works out who it is ---------
   const capture = async () => {
     if (engine !== 'ready' || !token) return;
+    const typedCode = codeMode ? code.trim().toUpperCase() : '';
+    if (codeMode && !typedCode) {
+      setPhase({ kind: 'idle', notice: 'Type your employee code first, e.g. SUMN1005.' });
+      return;
+    }
     clearTimer();
     setPhase({ kind: 'capturing' });
     let face: FaceAnalysis;
     try {
-      const uri = await camera.current!.takePhoto();
-      face = await analyzeFacePhoto(uri);
+      if (!camera.current) throw new Error('Camera is still starting. Try again in a moment.');
+      const uri = await withTimeout(camera.current.takePhoto(), PHOTO_TIMEOUT_MS, 'The camera stopped responding. It is restarting — try again in a moment.');
+      face = await withTimeout(analyzeFacePhoto(uri), ANALYZE_TIMEOUT_MS, 'Reading the photo took too long. Please try again.');
     } catch (e: any) {
       const msg = e instanceof FaceError ? e.message : (e?.message || 'Could not read the photo. Please try again.');
       if (!(e instanceof FaceError)) console.error('[Kiosk] capture failed', e);
+      if (e instanceof TimeoutError) setCameraKey((k) => k + 1);
       setPhase({ kind: 'idle', notice: msg });
       resetIn(6000);
       return;
@@ -93,7 +146,12 @@ export default function KioskScreen() {
         embedding: face.embedding,
         liveness: face.liveness,
         photo: face.photoBase64,
+        ...(typedCode ? { code: typedCode } : {}),
       });
+      if (res.ok || typedCode) {
+        setCodeMode(false);
+        setCode('');
+      }
       if (res.ok && res.punch && res.employee) {
         const entry = { name: res.employee.name, type: res.punch.type, time: res.punch.time };
         setRecent((r) => [entry, ...r].slice(0, 5));
@@ -109,6 +167,8 @@ export default function KioskScreen() {
   };
 
   const done = () => { clearTimer(); setPhase({ kind: 'idle' }); };
+  const startCodeMode = () => { clearTimer(); setCode(''); setCodeMode(true); setPhase({ kind: 'idle' }); };
+  const cancelCodeMode = () => { setCodeMode(false); setCode(''); };
 
   // ---- Render -------------------------------------------------------------
   const busy = phase.kind === 'capturing' || phase.kind === 'verifying';
@@ -136,7 +196,7 @@ export default function KioskScreen() {
 
       <View style={[styles.main, { flexDirection: landscape ? 'row' : 'column', padding: gutter, gap: gutter, paddingBottom: gutter + insets.bottom }]}>
         <View style={[styles.cameraCard, landscape ? { flex: 1.2 } : { flex: 1, minHeight: 220 }]}>
-          <FaceCamera ref={camera} guideColor={guideColor} hint={hint} busy={busy || engine === 'loading'} />
+          <FaceCamera key={cameraKey} ref={camera} guideColor={guideColor} hint={hint} busy={busy || engine === 'loading'} />
         </View>
 
         <View style={[styles.panel, landscape ? { flex: 1, maxWidth: 520 } : { flexShrink: 1 }, compact && styles.panelCompact]}>
@@ -152,11 +212,29 @@ export default function KioskScreen() {
               <Banner tone="warning" icon="information-circle" text={phase.notice} />
             ) : null}
             {engine === 'error' ? (
-              <Banner tone="danger" icon="alert-circle" text="The face engine failed to load. Please reload the page or restart the app." />
+              <Banner tone="danger" icon="alert-circle" text="The face engine failed to load. Retrying automatically — check the internet if this stays." />
+            ) : null}
+
+            {codeMode ? (
+              <View style={styles.codeForm}>
+                <Field
+                  label="Your employee code"
+                  value={code}
+                  onChangeText={setCode}
+                  placeholder="e.g. SUMN1005"
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  autoFocus
+                  returnKeyType="go"
+                  onSubmitEditing={capture}
+                  style={{ fontSize: 20, fontWeight: '700', letterSpacing: 1 }}
+                />
+                <Text style={styles.codeHint}>Then look at the camera and tap the button. Your face is checked against your own registration.</Text>
+              </View>
             ) : null}
 
             <Button
-              title={phase.kind === 'verifying' ? 'Verifying…' : phase.kind === 'capturing' ? 'Capturing…' : 'Punch In / Out'}
+              title={phase.kind === 'verifying' ? 'Verifying…' : phase.kind === 'capturing' ? 'Capturing…' : codeMode ? 'Punch with my code' : 'Punch In / Out'}
               icon="scan-outline"
               onPress={capture}
               large
@@ -164,6 +242,9 @@ export default function KioskScreen() {
               disabled={engine !== 'ready'}
               style={{ alignSelf: 'stretch' }}
             />
+            {codeMode && !busy ? (
+              <Button title="Cancel" variant="ghost" onPress={cancelCodeMode} style={{ alignSelf: 'stretch' }} />
+            ) : null}
 
             <Steps compact={compact} />
 
@@ -173,7 +254,15 @@ export default function KioskScreen() {
       </View>
 
       {phase.kind === 'result' ? (
-        <ResultSheet res={phase.res} closeMs={phase.closeMs} onDone={done} compact={compact} insets={insets} />
+        <ResultSheet
+          res={phase.res}
+          closeMs={phase.closeMs}
+          onDone={done}
+          // A face-only miss offers the code check, which accepts a face that has changed a lot.
+          onUseCode={!phase.res.ok && phase.res.result === 'face_mismatch' && !phase.res.employee ? startCodeMode : undefined}
+          compact={compact}
+          insets={insets}
+        />
       ) : null}
     </View>
   );
@@ -277,8 +366,9 @@ function useCountdown(ms: number) {
   return left;
 }
 
-function ResultSheet({ res, closeMs, onDone, compact, insets }: {
-  res: PunchResult; closeMs: number; onDone: () => void; compact: boolean; insets: { top: number; bottom: number };
+function ResultSheet({ res, closeMs, onDone, onUseCode, compact, insets }: {
+  res: PunchResult; closeMs: number; onDone: () => void; onUseCode?: () => void;
+  compact: boolean; insets: { top: number; bottom: number };
 }) {
   const closesIn = useCountdown(closeMs);
   const pad = compact ? 12 : 24;
@@ -290,6 +380,9 @@ function ResultSheet({ res, closeMs, onDone, compact, insets }: {
         </ScrollView>
         <View style={styles.sheetFooter}>
           <Button title={res.ok ? 'Done' : 'Try again'} onPress={onDone} style={{ alignSelf: 'stretch' }} />
+          {onUseCode ? (
+            <Button title="Punch with my employee code" icon="keypad-outline" variant="secondary" onPress={onUseCode} style={{ alignSelf: 'stretch' }} />
+          ) : null}
           <Text style={styles.closesIn}>Closes automatically in {closesIn}s</Text>
         </View>
       </View>
@@ -573,6 +666,8 @@ const styles = StyleSheet.create({
   noteRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   noteText: { fontSize: 13, color: colors.muted },
 
+  codeForm: { alignSelf: 'stretch' },
+  codeHint: { fontSize: 13, color: colors.textSoft, marginTop: -6, lineHeight: 18 },
   failMsg: { fontSize: 16, color: colors.textSoft, textAlign: 'center', lineHeight: 23 },
   retry: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 14 },
   retryTitle: { fontSize: 17, fontWeight: '800' },
