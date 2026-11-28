@@ -8,7 +8,7 @@ import { FaceCamera, type FaceCameraHandle } from '@/components/FaceCamera';
 import { Button, Field, LiveClock, fmt12, fmtDate, fmtHours, initials, useLayout } from '@/components/ui';
 import { useKiosk } from '@/context/KioskContext';
 import { ApiError, punch, type PunchResult } from '@/lib/api';
-import { analyzeFacePhoto, FaceError, type FaceAnalysis } from '@/lib/face/pipeline';
+import { analyzeFacePhoto, clearFacePhotoCache, FaceError, type FaceAnalysis } from '@/lib/face/pipeline';
 import { getFaceModels } from '@/lib/face/models';
 import { colors, shadow } from '@/constants/theme';
 
@@ -70,6 +70,8 @@ export default function KioskScreen() {
     });
   }, []);
   useEffect(loadEngine, [loadEngine]);
+  // Photos left in the cache by earlier sessions would otherwise fill the tablet.
+  useEffect(() => { clearFacePhotoCache().catch(() => {}); }, []);
   useEffect(() => {
     if (engine !== 'error') return;
     const t = setTimeout(loadEngine, ENGINE_RETRY_MS);
@@ -247,6 +249,9 @@ export default function KioskScreen() {
             ) : null}
 
             <Steps compact={compact} />
+            <Text style={[styles.photoTip, compact && { fontSize: 12 }]}>
+              Stand in good light with a plain background. Nothing covering your face: no mask, sunglasses or hand.
+            </Text>
 
             {recent.length ? <RecentList items={landscape ? recent : recent.slice(0, 1)} /> : null}
           </ScrollView>
@@ -667,6 +672,7 @@ const styles = StyleSheet.create({
   noteText: { fontSize: 13, color: colors.muted },
 
   codeForm: { alignSelf: 'stretch' },
+  photoTip: { fontSize: 13, color: colors.muted, lineHeight: 18, textAlign: 'center' },
   codeHint: { fontSize: 13, color: colors.textSoft, marginTop: -6, lineHeight: 18 },
   failMsg: { fontSize: 16, color: colors.textSoft, textAlign: 'center', lineHeight: 23 },
   retry: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 14 },

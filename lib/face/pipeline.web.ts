@@ -1,5 +1,6 @@
 import type { FaceLandmarkerResult } from '@mediapipe/tasks-vision';
 import { getFaceModels, type WebModel } from './models.web';
+import { COVER_SIZE, coverBox, coverPixel, coverProblem, lightProblem, type CheckMode } from './checks';
 
 /**
  * Website version of pipeline.ts (Metro picks this file for web builds).
@@ -36,7 +37,7 @@ type Face = { box: Box; yaw: number; roll: number; leftEyeOpen?: number; rightEy
 
 // ---------------------------------------------------------------------------
 
-export async function analyzeFacePhoto(photoUri: string): Promise<FaceAnalysis> {
+export async function analyzeFacePhoto(photoUri: string, mode: CheckMode = 'punch'): Promise<FaceAnalysis> {
   const models = await getFaceModels();
   const img = await loadImage(photoUri);
 
@@ -54,18 +55,29 @@ export async function analyzeFacePhoto(photoUri: string): Promise<FaceAnalysis> 
 
   const face = pickFace(toFaces(models.detector.detect(work), W, H), W);
 
-  const embedding = await embed(models.facenet, work, face.box, W, H);
+  // Cover first: a mask or dark glasses also upsets the lighting numbers, and
+  // "remove your mask" is the message that helps. Lighting reads the crop FaceNet uses.
+  const covered = await checkCover(models.cover, work, face.box, W, H, mode);
+  if (covered) throw new FaceError(covered);
+  const faceCrop = faceSquare(work, face.box, W, H);
+  const light = lightProblem(faceCrop.rgba, mode);
+  if (light) throw new FaceError(light);
+
+  const vector = await embed(models.facenet, faceCrop.rgba);
   const liveness = await checkLiveness([models.spoofA, models.spoofB], work, face.box, W, H);
   const photo = makeCanvas(480, Math.round((H * 480) / W));
   photo.getContext('2d')!.drawImage(work, 0, 0, photo.width, photo.height);
 
   return {
-    embedding: embedding.vector,
+    embedding: vector,
     liveness,
     photoBase64: photo.toDataURL('image/jpeg', 0.6).split(',')[1] ?? '',
-    faceUri: embedding.cropUri,
+    faceUri: faceCrop.uri,
   };
 }
+
+/** Nothing to clear on the website: photos never leave memory. (Tablets: see pipeline.ts.) */
+export async function clearFacePhotoCache(): Promise<void> {}
 
 /** Quality gates — the same rules as pipeline.ts, so embeddings stay comparable. */
 function pickFace(faces: Face[], imageWidth: number): Face {
@@ -130,12 +142,14 @@ function toFaces(res: FaceLandmarkerResult, W: number, H: number): Face[] {
 // FaceNet
 // ---------------------------------------------------------------------------
 
-async function embed(model: WebModel, src: HTMLCanvasElement, box: Box, W: number, H: number) {
-  // Square crop on the face box (as in the reference FaceNet Android app).
+/** Square crop on the face box (as in the reference FaceNet Android app), at FaceNet's input size. */
+function faceSquare(src: HTMLCanvasElement, box: Box, W: number, H: number) {
   const side = Math.min(Math.max(box.w, box.h), W, H);
   const crop = clampBox({ x: box.x + box.w / 2 - side / 2, y: box.y + box.h / 2 - side / 2, w: side, h: side }, W, H);
-  const { rgba, uri: cropUri } = cropToPixels(src, crop, FACENET_SIZE, FACENET_SIZE, true);
+  return cropToPixels(src, crop, FACENET_SIZE, FACENET_SIZE, true);
+}
 
+async function embed(model: WebModel, rgba: Rgba) {
   // Per-image standardisation: (x - mean) / max(std, 1/sqrt(N)) over all RGB values.
   const n = FACENET_SIZE * FACENET_SIZE * 3;
   let sum = 0;
@@ -151,7 +165,25 @@ async function embed(model: WebModel, src: HTMLCanvasElement, box: Box, W: numbe
   const [out] = await model.run([input]);
   const raw = Array.from(out);
   const norm = Math.sqrt(raw.reduce((s, x) => s + x * x, 0)) || 1;
-  return { vector: raw.map((x) => x / norm), cropUri };
+  return raw.map((x) => x / norm);
+}
+
+// ---------------------------------------------------------------------------
+// Covered face (mask, hand, object) — see checks.ts
+// ---------------------------------------------------------------------------
+
+async function checkCover(model: WebModel | null, src: HTMLCanvasElement, box: Box, W: number, H: number, mode: CheckMode) {
+  if (!model) return null;
+  try {
+    const crop = coverBox(box, W, H);
+    const { rgba } = cropToPixels(src, crop, COVER_SIZE, COVER_SIZE, false);
+    const [out] = await model.run([toTensor(rgba, model, coverPixel)]);
+    return coverProblem(out, box, crop, mode);
+  } catch (err) {
+    // A fault in this check must not stop anyone punching.
+    console.warn('Face cover check skipped:', err);
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------------------

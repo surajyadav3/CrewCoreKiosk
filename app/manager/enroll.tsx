@@ -18,6 +18,19 @@ const SHOT_TIPS = ['Look straight at the camera', 'Turn your head slightly left'
 const SHOT_LABELS = ['Straight', 'Left', 'Right'];
 // The iOS number pad has no return key, so a toolbar above it carries the Find button.
 const CODE_ACCESSORY_ID = 'enroll-code-accessory';
+// Same limits as the kiosk screen: a stuck camera or photo must not hang registration.
+const PHOTO_TIMEOUT_MS = 12_000;
+const ANALYZE_TIMEOUT_MS = 20_000;
+
+class TimeoutError extends Error {}
+
+function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    p,
+    new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new TimeoutError(message)), ms); }),
+  ]).finally(() => clearTimeout(timer));
+}
 
 export default function Enroll() {
   const params = useLocalSearchParams<{ code?: string }>();
@@ -33,6 +46,8 @@ export default function Enroll() {
   const [msg, setMsg] = useState<string | null>(null);
   const [duplicate, setDuplicate] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ name: string; code: string } | null>(null);
+  // Changing the key remounts the camera — the way out when it stops responding.
+  const [cameraKey, setCameraKey] = useState(0);
 
   // Opened from the roster: look the employee up once the kiosk token has loaded (it loads async after a web refresh).
   useEffect(() => { if (params.code && token) lookup(); }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -61,13 +76,16 @@ export default function Enroll() {
     setBusy('shot');
     setMsg(null);
     try {
-      const uri = await camera.current!.takePhoto();
-      const face = await analyzeFacePhoto(uri);
+      if (!camera.current) throw new Error('Camera is still starting. Try again in a moment.');
+      const uri = await withTimeout(camera.current.takePhoto(), PHOTO_TIMEOUT_MS, 'The camera stopped responding. It is restarting — try again in a moment.');
+      // 'enroll': strict lighting and cover checks, so a bad photo is never registered.
+      const face = await withTimeout(analyzeFacePhoto(uri, 'enroll'), ANALYZE_TIMEOUT_MS, 'Reading the photo took too long. Please try again.');
       if (!face.liveness.live) {
         throw new FaceError('Live face not detected. The employee must stand in front of the camera themselves (no photos/screens).');
       }
       setShots((s) => [...s, face]);
     } catch (e: any) {
+      if (e instanceof TimeoutError) setCameraKey((k) => k + 1);
       setMsg(e instanceof FaceError ? e.message : e?.message || 'Could not read the photo.');
     } finally {
       setBusy(null);
@@ -115,6 +133,7 @@ export default function Enroll() {
     <View style={[styles.root, { flexDirection: landscape ? 'row' : 'column' }]}>
       <View style={landscape ? { flex: 1 } : { height: Math.round(height * (compact ? 0.38 : 0.42)) }}>
         <FaceCamera
+          key={cameraKey}
           ref={camera}
           hint={hint}
           busy={busy === 'shot'}
@@ -262,8 +281,9 @@ export default function Enroll() {
           <View style={styles.tips}>
             <Text style={styles.tipsTitle}>For a good registration</Text>
             {[
-              'Even lighting on the face — avoid a bright window behind',
-              'No cap, mask or sunglasses',
+              'Good, even light on the face — avoid a bright window behind',
+              'A plain, clean background',
+              'Nothing covering the face: no mask, cap, sunglasses or hand',
               'Only the employee in the frame',
               'The employee must be present — photos and screens are rejected',
             ].map((t) => (

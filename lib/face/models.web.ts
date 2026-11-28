@@ -27,6 +27,8 @@ export type FaceModels = {
   facenet: WebModel;
   spoofA: WebModel;
   spoofB: WebModel;
+  /** Null when it failed to load: the cover check is then skipped, punching still works. */
+  cover: WebModel | null;
 };
 
 let loading: Promise<FaceModels> | null = null;
@@ -38,7 +40,12 @@ export function getFaceModels(): Promise<FaceModels> {
         tflite(require('../../assets/models/facenet_512.tflite')),
         tflite(require('../../assets/models/spoof_2_7.tflite')),
         tflite(require('../../assets/models/spoof_4_0.tflite')),
-      ]).then(([facenet, spoofA, spoofB]) => ({ detector, facenet, spoofA, spoofB })))
+        // Only a photo check, so it must never stop the face engine from starting.
+        tflite(require('../../assets/models/selfie_multiclass.tflite')).catch((err) => {
+          console.warn('Face cover model failed to load; cover check off:', err);
+          return null;
+        }),
+      ]).then(([facenet, spoofA, spoofB, cover]) => ({ detector, facenet, spoofA, spoofB, cover })))
       .catch((err) => {
         loading = null; // allow a retry
         throw err;
