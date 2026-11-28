@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { useKeepAwake } from 'expo-keep-awake';
+import { useKioskKeepAwake } from '@/lib/keepAwake';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { FaceCamera, type FaceCameraHandle } from '@/components/FaceCamera';
@@ -43,7 +43,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> 
 }
 
 export default function KioskScreen() {
-  useKeepAwake();
+  useKioskKeepAwake();
   const { kiosk, token, handleUnauthorized, status } = useKiosk();
   const { landscape, compact } = useLayout();
   // Keeps the header and buttons clear of notches and the home indicator.
